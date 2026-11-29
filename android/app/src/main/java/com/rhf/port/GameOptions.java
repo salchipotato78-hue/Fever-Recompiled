@@ -37,7 +37,13 @@ public final class GameOptions {
         owned.put("video.scale", "1");
         owned.put("video.custom_textures", "1");
         owned.put("video.frame_interpolation", "0");
-        owned.put("video.wide_backdrop", "0");
+        // Ultrawide sin estirar: la imagen conserva su proporción y los lados de la pantalla muestran
+        // el mismo frame difuminado (en vez de barras negras). Solo afecta a pantallas más anchas que 16:9.
+        owned.put("video.wide_backdrop", "1");
+        // Ultrawide lleno: el canvas 2D se ensancha y la imagen ocupa toda la pantalla sin estirarse.
+        owned.put("video.ultrawide_fill", "1");
+        // Diagnóstico de pantalla negra (temporal): luminancia del frame cada 2 s en el log "diag".
+        owned.put("video.diag_luma", "1");
         owned.put("input.gamepads", "1");
 
         List<String> lines = readLines(file);
