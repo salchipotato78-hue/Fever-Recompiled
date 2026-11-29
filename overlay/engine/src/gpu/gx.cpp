@@ -634,6 +634,16 @@ void generate_texture_coordinates(const Vertex& vertex, float out[8][3]) {
     }
 }
 
+// Ultrawide sin estirar (ver video_sdl.cpp, update_fill_mode): factor = aspecto de la superficie / 16:9.
+// Solo se aplica a los canvas 2D de 608 u (4:3) y 832 u (16:9); ver begin_projection.
+std::atomic<float> g_ultrawide_factor{1.0f};
+
+// Diagnóstico de pantalla negra: contadores por segundo (se escriben en el log "diag").
+std::atomic<uint32_t> g_diag_quads{0};       // cuadros ortográficos de ~1 unidad (fundido / pantalla completa)
+std::atomic<uint32_t> g_diag_canvas832{0};   // proyecciones de canvas 832 u
+std::atomic<uint32_t> g_diag_canvas608{0};   // proyecciones de canvas 608 u
+std::atomic<float> g_diag_quad_alpha{-1.0f}; // alfa del vértice del último cuadro de pantalla completa
+
 struct ProjectionState {
     float a, b, c, d, e, f;
     bool orthographic;
@@ -677,6 +687,21 @@ void begin_projection() {
     g_projection.f = xf_float(0x1025);
     g_projection.orthographic = g_xf[0x1026] != 0;
     g_projection.x_scale = 2.0f * xf_float(0x101A) / kEfbWidth;
+    // Ultrawide: un canvas 2D ortográfico de 832 u (16:9) o 608 u (4:3) se ensancha dividiendo la escala X
+    // por el factor. Así el escenario centrado se ve más lejos sin estirarse (la presentación usa el aspecto
+    // real de la superficie). Los cuadros de ~1 u (fundidos, pantalla completa) no se tocan.
+    if (g_projection.orthographic) {
+        const float units = std::fabs(g_projection.a * g_projection.x_scale);
+        const float width = units > 0.0f ? 2.0f / units : 0.0f;
+        const bool is832 = std::fabs(width - 832.0f) < 3.0f;
+        const bool is608 = std::fabs(width - 608.0f) < 3.0f;
+        if (is832) g_diag_canvas832++;
+        if (is608) g_diag_canvas608++;
+        const float factor = g_ultrawide_factor.load(std::memory_order_relaxed);
+        if ((is832 || is608) && factor > 1.0f) {
+            g_projection.x_scale /= factor;
+        }
+    }
     g_projection.x_offset = 2.0f * (xf_float(0x101D) - kViewportOffset) / kEfbWidth - 1.0f;
     g_projection.y_scale = -2.0f * xf_float(0x101B) / kEfbHeight;
     g_projection.y_offset = 1.0f - 2.0f * (xf_float(0x101E) - kViewportOffset) / kEfbHeight;
@@ -1013,6 +1038,10 @@ void draw_primitive(uint8_t command, const uint8_t* data, uint32_t count) {
     {
         static int unit_logged = 0;
         const float width = std::fabs(g_projection.a * g_projection.x_scale) > 0.0f ? 2.0f / std::fabs(g_projection.a * g_projection.x_scale) : 0.0f;
+        if (g_projection.orthographic && width > 0.0f && width < 4.0f && triangles.size() >= 3) {
+            g_diag_quads++;
+            g_diag_quad_alpha = vertices[0].vertex.color[0][3];
+        }
         if (g_projection.orthographic && width > 0.0f && width < 4.0f && unit_logged < 60 && triangles.size() >= 3) {
             unit_logged++;
             const ScreenVertex& t = triangles[0];
@@ -1134,6 +1163,15 @@ void execute_copy(uint32_t value) {
             previous_frame = now;
             if (frame_ms > kSlowFrameMs) {
                 log::write("frame", "slow frame: %.0f ms", frame_ms);
+            }
+            {
+                static auto diag_start = now;
+                if (std::chrono::duration<double>(now - diag_start).count() >= 1.0) {
+                    diag_start = now;
+                    log::write("diag", "canvas 832: %u, canvas 608: %u, full-screen quads: %u (last vertex alpha %.3f)",
+                               g_diag_canvas832.exchange(0), g_diag_canvas608.exchange(0), g_diag_quads.exchange(0),
+                               static_cast<double>(g_diag_quad_alpha.load()));
+                }
             }
             double seconds = std::chrono::duration<double>(now - g_fps_start).count();
             if (seconds >= 1.0) {
