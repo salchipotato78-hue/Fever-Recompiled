@@ -137,3 +137,11 @@ Orden cronológico de lo que se hizo y qué enseñó cada paso.
       que aquí no está implementado.
     - Verificación: `gx.cpp`, `video_sdl.cpp` y `settings.cpp` compilan con `g++ -std=c++20 -Wall -Wextra`
       contra los headers del motor (commit `dddb9ce`) sin advertencias. No se ha probado en el dispositivo.
+47. **Corrección del build de CI (fallo de enlace).** El run del workflow falló al enlazar `libmain.so`:
+    `ld.lld: error: undefined symbol: wp::gx::g_ultrawide_factor`. Causa: los globales de la entrada 46 se
+    definieron dentro del `namespace {}` anónimo de `gx.cpp`, así que tenían enlace interno, mientras que
+    `video_sdl.cpp` los declara `extern` en `wp::gx`. La verificación de sintaxis de la entrada 46 no lo
+    detectó porque no enlaza. Corrección: `g_ultrawide_factor` y `g_diag_*` se definen fuera del namespace
+    anónimo. Comprobado con `nm`: `gx.o` define `wp::gx::g_ultrawide_factor` (símbolo D) y `video_sdl.o` lo
+    referencia (U). Es el único símbolo indefinido del log.
+    - Lección: para cambios en el overlay hace falta compilar objetos y revisar con `nm`, no solo `-fsyntax-only`.
