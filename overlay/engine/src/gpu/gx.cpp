@@ -634,6 +634,8 @@ void generate_texture_coordinates(const Vertex& vertex, float out[8][3]) {
     }
 }
 
+} // namespace
+
 // Ultrawide sin estirar (ver video_sdl.cpp, update_fill_mode): factor = aspecto de la superficie / 16:9.
 // Solo se aplica a los canvas 2D de 608 u (4:3) y 832 u (16:9); ver begin_projection.
 std::atomic<float> g_ultrawide_factor{1.0f};
@@ -643,6 +645,8 @@ std::atomic<uint32_t> g_diag_quads{0};       // cuadros ortográficos de ~1 unid
 std::atomic<uint32_t> g_diag_canvas832{0};   // proyecciones de canvas 832 u
 std::atomic<uint32_t> g_diag_canvas608{0};   // proyecciones de canvas 608 u
 std::atomic<float> g_diag_quad_alpha{-1.0f}; // alfa del vértice del último cuadro de pantalla completa
+
+namespace {
 
 struct ProjectionState {
     float a, b, c, d, e, f;
