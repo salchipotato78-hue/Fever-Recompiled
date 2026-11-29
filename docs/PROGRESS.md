@@ -75,3 +75,65 @@ Orden cronológico de lo que se hizo y qué enseñó cada paso.
 42. **Logs de stderr cortados.** `rhf_stderr.txt` se escribía con búfer de 4 KB tras `freopen`, así que el final de cada sesión (y los `[surface]` posteriores a la pausa) se perdía. Ahora `setvbuf(stderr, _IONBF)` en `main.cpp`. Además, `[surface] swap failed` se limita a los primeros mensajes y luego uno de cada 300, para no saturar el log en segundo plano. Hallazgo en la sesión files_22ee2e: el swap falla con `EGL_BAD_SURFACE` en cuanto `focused=0`, y no se pudo ver si se recupera al volver.
 43. **Se quita el filtro de skip del fundido.** `gx.cpp` vuelve a dibujar todo; se mantiene solo el diagnóstico `[fade]`. Se quita `video.skip_fade` de `settings.cpp` y de `GameOptions.java`. Las sesiones con el negro inicial no tenían el skip activo: el skip no era la causa de ese negro, y dejarlo era un parche global innecesario.
 44. **Log de causa del negro al salir de la app.** Tres fuentes en la misma carpeta que `rhf_log.txt`: (a) `rhf_lifecycle.txt` (Java: onStart/onResume/onPause/onStop/onDestroy con `isFinishing`, pantalla encendida/apagada, desbloqueo, memoria, con hora y PID); (b) `rhf_stderr.txt`: `[lifecycle] …` por cada evento de SDL (background, foreground, ventana oculta/ocluida/minimizada/restaurada, foco); (c) `[surface] rebind ok|FAILED flags= size=` al re-enlazar, y `[surface] swap failed flags=` / `swap recovered` en el swap. Con esto se ve el orden exacto entre Android y el render.
+45. **Revisión del repo de Wario (ultrawide y arranque) y aplicación en RHF.**
+    - *Ultrawide sin estirar en Wario.* La proporción de la imagen nunca se toca: el aspecto se decide al
+      arrancar (`DisplaySettings`, `SCGetAspectRatio`), y en "Fill" el juego dibuja más escena en vez de
+      estirar la imagen: la cámara 3D se ensancha por proyección (`gx_dynamic_aspect.h`, Hor+), los culls y
+      los límites de sala se escalan (`wario_widescreen.cpp`) y los paneles 16:9 se ocultan. En RHF esto no
+      aplica tal cual: el EFB es fijo (640×528) y el juego es casi 2D, así que no hay escena fuera del marco.
+    - *Lo que sí se aplica:* el fondo difuminado (`video.wide_backdrop`) rellena los lados sin estirar nada.
+      Antes estaba apagado porque se sospechó que causaba la pantalla negra (entrada 31), pero el análisis del
+      código no encuentra ningún estado de GL que lo provoque (`plain_state()` desactiva scissor, blend y
+      depth antes de dibujarlo). La pantalla negra de aquellas sesiones coincide con el aviso que no avanzaba
+      por las pulsaciones cortas (entrada 34). **Cambio:** `GameOptions` escribe `video.wide_backdrop=1` en
+      cada arranque (`SetupActivity` llama a `writeSettingsFile` siempre), así que también aplica a
+      instalaciones existentes. Pendiente probar en el dispositivo en un teléfono 20:9.
+    - *Arranque en Wario.* Aviso de la correa → `StrapScene__CheckInput_Skip` acepta la entrada en cuanto
+      el juego lo permite → `NotifyStrapInputAccepted` levanta la cubierta de inicio 60 fotogramas después,
+      y la cubierta espera además a que los shaders de arranque estén compilados (hasta 3 min). Así el
+      usuario nunca ve los fotogramas de transición ni los tirones de compilación. RHF no tiene ese gancho
+      (no hay direcciones de función ni cubierta), y la cubierta por sí sola no arregla un negro si la
+      transición del juego no avanza. Por eso el plan de pruebas abajo mide primero si el aviso avanza.
+    - *Aclaración en `games/rhf/game.cpp`:* `notice_module` ("boot") e "inst"/"mg" son nombres de Wii Party.
+      RHF no tiene módulos REL, así que `skip_notices` no puede activarse aunque se encienda. Se documenta.
+    - *Seguridad:* `android/rhf-release.jks` está versionado. El CI ya recibe el keystore por secreto
+      (`RHF_KEYSTORE_BASE64`). Se añade `*.jks` a `.gitignore`. No se borró el archivo: si la app ya está
+      instalada con esa clave, cambiarla impide actualizarla. Recomendado: sacarlo del historial (`git rm
+      --cached` y, si el repo alguna vez fue público, rotar la clave).
+    - *Plan de prueba en el dispositivo (una sola sesión):* (a) abrir la app y tocar A en el aviso de la
+      Wii Remote; (b) mirar `rhf_stderr.txt`: deben aparecer `input buttons=0x…` con el bit de A, y después
+      el título; (c) si la pantalla queda negra, buscar `[fade]` en el mismo archivo: el número de llamadas
+      indica si el juego sigue dibujando; (d) en un 20:9 comprobar que los lados muestran el fondo difuminado
+      y que la imagen no se deforma (`[proj] ortho visible` da la proporción real del 2D).
+46. **Logs de la sesión files.zip (pantalla negra).** Hechos verificados en `rhf_stderr.txt` y `rhf_log.txt`:
+    - El juego corre a ~60 fps durante toda la sesión: el frame no se congela, el renderer sí dibuja.
+    - Las primeras pulsaciones son B (`0400`), alternadas con A (`0800`) y A+B (`0C00`). El primer cuadro de
+      pantalla completa (`[fade]`, proyección ortográfica de 1 u) aparece justo después de esa secuencia.
+    - Desde entonces el cuadro se repite cada fotograma con los mismos vértices y color; el juego sigue
+      dibujando debajo (cambian los canvas 832 u y 608 u y los draw batches).
+    - Entre los segundos 36 y 44 el número de vértices es idéntico (58 680) cada segundo: la escena de abajo
+      está congelada en un bucle de dibujo, no el renderer.
+    - `RFL_DB.dat` no existe (-106) a los 2,8 s. Es un error no fatal en el flujo de logs; por sí solo no
+      explica el negro. Las recomps de Wario y NSMBW siembran `RFL_Res.dat` desde `RFLRes01.arc`, que sí existe
+      en la carpeta extraída; `RFL_DB.dat` es otro archivo y no se siembra en ninguna de ellas.
+    - Audio: 254 arranques tardíos y 79 % de la CPU en el DSP entre 10 y 11 s, con un frame de 677 ms. Es un
+      tirón de rendimiento, probablemente no la causa del negro.
+    - **Límite del diagnóstico:** los logs `[fade]` (60) y `[proj]` (200) tenían tope y se cortaron antes del
+      final de la sesión, así que no se sabe si el cuadro sigue al final. Ese tope se reemplaza en esta entrega
+      por un resumen por segundo (`[diag]`) y la luminancia del frame (`video.diag_luma`).
+    - **Hipótesis principal (sin confirmar):** un pulso de B durante el aviso dispara un fundido a negro que el
+      juego no termina. Prueba: repetir la sesión sin tocar B (solo A y +) y mirar si aparece el cuadro.
+
+    **Ultrawide "lleno sin estirar" (nuevo, `video.ultrawide_fill`).** Se siguió el enfoque de NSMBWiicompiled
+    (21:9 "sin deformación") y el de MKW (`gx_dynamic_aspect.h`): el canvas 2D de 832 u (16:9) se ensancha por
+    `factor = aspecto_superficie / 16:9`, dividiendo la escala X de la proyección (`begin_projection`). El EFB
+    sigue siendo de 640 px, así que el contenido no se estira: se ve más escena. Solo se tocan los canvas de
+    832 u y 608 u; los cuadros de ~1 u (fundidos) siguen cubriendo la pantalla. La presentación usa el aspecto
+    real de la superficie (`update_fill_mode`), y el mapeo del puntero (`image_point`) también, así que el puntero
+    sigue al dedo en la pantalla completa. Con 2772x1280 (19,5:9) el factor es ~1,22.
+    - Límite: en RHF la escena extra solo aparece si el juego dibuja fondos más allá de 832 u. Eso hay que verlo
+      en una captura (`WP_SAVE_FRAME` o la pantalla del móvil). Si el fondo termina en el borde 16:9, quedará
+      vacío a los lados; en ese caso NSMBW muestra el mismo comportamiento y compensa con el HUD en los bordes,
+      que aquí no está implementado.
+    - Verificación: `gx.cpp`, `video_sdl.cpp` y `settings.cpp` compilan con `g++ -std=c++20 -Wall -Wextra`
+      contra los headers del motor (commit `dddb9ce`) sin advertencias. No se ha probado en el dispositivo.

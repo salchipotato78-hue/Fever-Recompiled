@@ -9,9 +9,11 @@
 - [ ] Compilar el motor con el NDK de Android. Revisar los 12 archivos con código de Windows.
 - [ ] Cambiar el renderizador: OpenGL ES en lugar de Direct3D 11 (`gx_render_gl.cpp` como base). Bloqueo actual: 0 draw batches en el log de Android.
 - [x] Entrada: controles táctiles (cruceta, A, B, +) en `TouchOverlay.java`. Pendiente de probar en el dispositivo.
-- [ ] Ultrawide sin estirar (referencia: el repo de Wario).
+- [~] Ultrawide lleno sin estirar (canvas 2D ensanchado, como NSMBWiicompiled y MKW; `video.ultrawide_fill`, entrada 46).
+  Pendiente: confirmar en una captura en 20:9 que hay fondo más allá de 832 u; HUD en los bordes no implementado.
 - [ ] Icono y nombre de la app.
 - [ ] Compilar la APK en GitHub Actions. El juego lo importa el usuario desde su propio disco.
+- [ ] Arranque: aviso de la Wii Remote → título → jugar sin negro. Ver PROGRESS 46 (hipótesis: B dispara un fundido que no termina).
 
 ## Notas
 - El repositorio de Wario y el motor de Wii Party usan GPL-3. Al reutilizar código, conservar los avisos de autor.
