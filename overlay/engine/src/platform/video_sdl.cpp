@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdint>
@@ -32,6 +33,10 @@
 #include "wp/screenshot.h"
 #include "wp/settings.h"
 #include "wp/ui_text.h"
+
+namespace wp::gx {
+extern std::atomic<float> g_ultrawide_factor;
+}
 
 namespace wp::video {
 
@@ -153,7 +158,8 @@ std::atomic<bool> g_screenshot_requested{false};
 std::atomic<bool> g_title_changed{false};
 // Sube cada vez que Android devuelve la app a primer plano: la superficie EGL puede haber cambiado.
 std::atomic<uint32_t> g_surface_epoch{0};
-double g_aspect = kStandardAspect;
+double g_aspect = kStandardAspect;   // aspecto con el que se presenta la imagen y se mapea el puntero
+double g_base_aspect = kStandardAspect;  // 4:3 o 16:9 según el SYSCONF del juego
 std::mutex g_title_mutex;
 std::string g_title;
 bool g_fullscreen = false;
@@ -491,10 +497,42 @@ void save_screenshot() {
 
 std::string g_next_frame_path;
 
+// Diagnóstico de pantalla negra: luminancia media del frame presentado, cada 2 s (video.diag_luma).
+void log_frame_luma(SDL_Window* window) {
+    static const settings::LiveFlag enabled("video.diag_luma", "WP_DIAG_LUMA");
+    static auto last = std::chrono::steady_clock::now();
+    if (!window || !enabled()) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration<double>(now - last).count() < 2.0) {
+        return;
+    }
+    last = now;
+    std::vector<uint32_t> pixels;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    if (!gx::render::read_frame(pixels, width, height) || pixels.empty()) {
+        log::write("diag", "frame luma: no frame to read");
+        return;
+    }
+    // Muestreo cada 97 píxeles; el orden de canales no importa para la media de los tres bytes bajos.
+    double sum = 0.0;
+    size_t count = 0;
+    for (size_t i = 0; i < pixels.size(); i += 97) {
+        const uint32_t c = pixels[i];
+        sum += static_cast<double>((c & 0xFFu) + ((c >> 8) & 0xFFu) + ((c >> 16) & 0xFFu)) / 3.0;
+        count++;
+    }
+    log::write("diag", "frame luma %.1f (0 = negro, 255 = blanco) at %ux%u", sum / static_cast<double>(count), width, height);
+}
+
 void present_on_gpu(SDL_Window* window, double aspect) {
     if (window) {
         gx::render::present_frame(window, aspect);
     }
+    // Diagnóstico: va aquí (hilo de render, con el contexto GL) y no en present().
+    log_frame_luma(window);
     if (g_screenshot_requested.exchange(false)) {
         save_screenshot();
     }
@@ -552,7 +590,8 @@ bool make_gl_current() {
 
 void start() {
     log::write("video", "build %s", WP_BUILD);
-    g_aspect = nand::widescreen() ? kWideAspect : kStandardAspect;
+    g_base_aspect = nand::widescreen() ? kWideAspect : kStandardAspect;
+    g_aspect = g_base_aspect;
     apply_interface_language();
     bool visible = std::getenv("WP_HEADLESS") == nullptr;
     std::thread(window_thread, visible).detach();
@@ -675,10 +714,33 @@ void save_next_frame(const char* path) {
     g_next_frame_path = path;
 }
 
+// Ultrawide sin estirar (como NSMBW y MKW): en una superficie más ancha que 16:9 la imagen ocupa toda la
+// pantalla. El aspecto de presentación pasa a ser el de la superficie y el canvas 2D se ensancha
+// (gx.cpp, begin_projection). El contenido no se estira: el EFB sigue siendo el mismo, solo se ve más escena.
+void update_fill_mode(SDL_Window* window) {
+    static const settings::LiveFlag fill("video.ultrawide_fill", "WP_ULTRAWIDE_FILL");
+    double aspect = g_base_aspect;
+    float factor = 1.0f;
+    if (window && g_base_aspect == kWideAspect && fill()) {
+        int width = 0;
+        int height = 0;
+        if (SDL_GetWindowSizeInPixels(window, &width, &height) && width > 0 && height > 0) {
+            const double surface = static_cast<double>(width) / static_cast<double>(height);
+            if (surface > kWideAspect + 0.01) {
+                aspect = surface;
+                factor = static_cast<float>(surface / kWideAspect);
+            }
+        }
+    }
+    g_aspect = aspect;
+    gx::g_ultrawide_factor.store(factor, std::memory_order_relaxed);
+}
+
 void present() {
     // settings.ini puede cambiar mientras corre el juego; se recarga aquí para que aplique sin reiniciar.
     settings::reload_if_changed();
     SDL_Window* window = g_window;
+    update_fill_mode(window);
     static const bool saving = std::getenv("WP_SAVE_FRAME") || std::getenv("WP_CAPTURE_AT");
     if (!window && !saving) {
         gx::process();

@@ -30,6 +30,8 @@ const Option kBaseOptions[] = {
     {"video.custom_textures", "1"},
     {"video.frame_blend", "0"},
     {"video.frame_interpolation", "0"},   // 0/60 = apagado; 120, 180, 240 = FPS mostrados (experimental)
+    {"video.ultrawide_fill", "0"},        // 1 = pantalla ancha llena sin estirar (canvas 2D ensanchado, gx.cpp)
+    {"video.diag_luma", "0"},             // 1 = escribe la luminancia del frame en el log "diag" cada 2 s
     {"video.wide_backdrop", "0"},         // bordes ultrawide: 1 = imagen difuminada, 0 = negro
     {"input.gamepads", "1"},
     {"input.auto_grip", "1"},
