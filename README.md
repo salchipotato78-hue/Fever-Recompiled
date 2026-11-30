@@ -10,29 +10,15 @@ Fever Recompiled is a native static recompilation of **Rhythm Heaven Fever** (Wi
 - Cada persona debe usar su propio disco volcado legalmente.
 - No se distribuyen APK con código del juego.
 
-## Qué contiene
+## Repository layout
 
 | Carpeta | Contenido |
 |---|---|
-| `games/rhf/` | Descripción del juego para el motor: `game.toml`, `game.cpp`, `CMakeLists.txt` |
-| `games/rhf/analysis/` | Se genera localmente con `tools/make_analysis.py` (ver abajo) |
+| `games/rhf/` | Engine description: `game.toml`, `game.cpp`, `CMakeLists.txt` |
+| `games/rhf/analysis/` | Is generated locally with `tools/make_analysis.py` (see below) |
 | `tools/` | `make_analysis.py`, `rhf_info.py`, `symbols_to_map.py` |
-| `docs/` | `PROGRESS.md` (lo que descubrimos, paso a paso) y `ROADMAP.md` (plan de Android) |
-| `archive/driftdroid/` | Intentos previos con DriftDroid (Mario Kart). Ya no es el camino activo |
-
-
-## Compilar el APK en GitHub Actions
-
-El flujo está en `.github/workflows/android-rhf.yml` y sigue el mismo modelo que WarioRecomp:
-el juego no está en el repositorio. Tu repositorio debe ser **privado**, y hay que crear dos secretos
-(Settings > Secrets and variables > Actions):
-
-- `RHF_DATA_URL`: enlace directo a un `.zip` con tu carpeta DATA (con `sys/main.dol`), o al `main.dol`.
-- `RHF_SYMBOLS_URL`: enlace directo al archivo de símbolos.
-
-Después, en la pestaña **Actions**, ejecuta **Android APK (Rhythm Heaven Fever)**. El flujo verifica el
-SHA-256 del DOL, traduce el juego con el motor, guarda la traducción en caché y compila para arm64.
-Si la compilación para Android falla, el log queda en el artefacto `build-logs`.
+| `docs/` | `PROGRESS.md` Progress of the recompilation |
+| `archive/driftdroid/` | Archived old attemp using Drifdroid (mario kart wii) as base|
 
 ## Cómo usarlo
 
